@@ -1,0 +1,90 @@
+# Builds the Twinstick Receiver installers (Mac .dmg, Windows .exe/.msi, Linux .AppImage/.deb)
+# and attaches them to a draft GitHub Release. Run it by pushing a tag like receiver-v0.1.0,
+# or from the Actions tab.
+#
+# Signing (optional until you have the accounts; unsigned builds still work but warn users):
+#   Mac:     APPLE_CERTIFICATE (base64 .p12), APPLE_CERTIFICATE_PASSWORD, APPLE_SIGNING_IDENTITY,
+#            APPLE_ID, APPLE_PASSWORD (app-specific password), APPLE_TEAM_ID  -> signed + notarized
+#   Windows: see https://v2.tauri.app/distribute/sign/windows/ (Azure Trusted Signing or a certificate)
+# Add them under Settings > Secrets and variables > Actions. Never commit them.
+
+name: Receiver
+
+on:
+  push:
+    tags: ['receiver-v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  test:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: receiver
+      - name: Tests (protocol, key codes)
+        working-directory: receiver
+        run: cargo test -p twinstick-receiver
+
+  build:
+    needs: test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            args: --target universal-apple-darwin
+          - os: windows-latest
+            args: ''
+          - os: ubuntu-22.04
+            args: ''
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Linux packages for the tray app
+        if: matrix.os == 'ubuntu-22.04'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libappindicator3-dev librsvg2-dev patchelf
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.os == 'macos-latest' && 'aarch64-apple-darwin,x86_64-apple-darwin' || '' }}
+
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: receiver
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        with:
+          projectPath: receiver/tray
+          tauriScript: npx -y @tauri-apps/cli@2
+          args: ${{ matrix.args }}
+          tagName: ${{ github.ref_type == 'tag' && github.ref_name || 'receiver-v__VERSION__' }}
+          releaseName: Twinstick Receiver v__VERSION__
+          releaseBody: |
+            Install the receiver on your computer, open it, and scan its QR code in the Twinstick app
+            (Play > Computer over Wi-Fi).
+            - Mac: open the .dmg and drag to Applications. Allow it in Privacy & Security > Accessibility.
+            - Windows: run the .exe. For Xbox controller mode, also install ViGEmBus.
+            - Linux: .AppImage or .deb. Needs access to /dev/uinput.
+          releaseDraft: true
+          prerelease: false

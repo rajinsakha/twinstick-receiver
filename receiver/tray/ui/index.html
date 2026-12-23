@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Twinstick Receiver</title>
+<link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header>
+    <div class="logo">twinstick</div>
+    <div id="state" class="pill">Starting…</div>
+  </header>
+
+  <section id="pair">
+    <p class="lead">In the Twinstick app: <b>Play → Computer over Wi-Fi</b>, then scan this code.</p>
+    <div id="qr" class="qr" aria-label="Pairing QR code"></div>
+    <p class="label">Or pick <b id="name"></b> and type</p>
+    <p id="code" class="code"></p>
+    <p id="addr" class="muted"></p>
+  </section>
+
+  <section id="warn" hidden></section>
+  <p id="error" class="error" hidden></p>
+
+  <footer>
+    <label class="row"><input type="checkbox" id="autostart" /> Start when I log in</label>
+    <button id="newcode" class="link">New pairing code</button>
+  </footer>
+  <script src="main.js"></script>
+</body>
+</html>

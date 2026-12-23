@@ -1,0 +1,46 @@
+[package]
+name = "twinstick-receiver"
+version = "0.1.0"
+edition = "2021"
+description = "Twinstick Wi-Fi receiver: turns phone input into a virtual gamepad, keyboard and mouse"
+license = "MIT"
+publish = false
+
+[lib]
+name = "twinstick_receiver"
+path = "src/lib.rs"
+
+[[bin]]
+name = "twinstick-receiver"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+chacha20poly1305 = "0.10"
+hkdf = "0.12"
+sha2 = "0.10"
+rand = "0.8"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "5"
+mdns-sd = "0.13"
+qrcode = { version = "0.14", default-features = false }
+local-ip-address = "0.6"
+hostname = "0.4"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = { version = "0.24", features = ["highsierra"] }
+
+[target.'cfg(target_os = "windows")'.dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation"] }
+vigem-client = "0.1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+evdev = "0.12"
+
+[profile.release]
+lto = true
+strip = true
+
+[workspace]
+members = [".", "tray"]

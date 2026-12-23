@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "default",
+  "description": "The receiver window",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}
