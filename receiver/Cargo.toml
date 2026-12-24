@@ -35,6 +35,10 @@ core-graphics = { version = "0.24", features = ["highsierra"] }
 windows-sys = { version = "0.59", features = ["Win32_UI_Input_KeyboardAndMouse", "Win32_Foundation"] }
 vigem-client = "0.1"
 
+# tests/windows.rs reads the virtual controller, keys and cursor back.
+[target.'cfg(target_os = "windows")'.dev-dependencies]
+windows-sys = { version = "0.59", features = ["Win32_UI_Input_XboxController", "Win32_UI_WindowsAndMessaging", "Win32_System_LibraryLoader"] }
+
 [target.'cfg(target_os = "linux")'.dependencies]
 evdev = "0.12"
 

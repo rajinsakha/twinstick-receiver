@@ -1,0 +1,113 @@
+# Runs the receiver on a real Windows machine.
+#   input:     installs ViGEmBus, then a pretend phone presses everything and the test reads it back
+#   installer: builds and installs the app like a new user (no ViGEmBus), opens it, connects, uninstalls
+# Windows minutes are only free on the public repository, so private copies skip it.
+
+name: Windows test
+
+on:
+  push:
+    branches: [main]
+    paths: ['receiver/**', '.github/workflows/windows-test.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  input:
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: receiver
+
+      - name: Install ViGEmBus
+        shell: pwsh
+        run: |
+          $exe = "$env:RUNNER_TEMP\ViGEmBus.exe"
+          Invoke-WebRequest https://github.com/nefarius/ViGEmBus/releases/download/v1.22.0/ViGEmBus_1.22.0_x64_x86_arm64.exe -OutFile $exe
+          $sig = Get-AuthenticodeSignature $exe
+          "Signature: $($sig.Status), $($sig.SignerCertificate.Subject)"
+          if ($sig.Status -ne 'Valid' -or $sig.SignerCertificate.Subject -notmatch 'Nefarius') { throw 'Unexpected signature' }
+          $p = Start-Process $exe -ArgumentList '/exenoui', '/qn', '/norestart' -PassThru
+          if (-not $p.WaitForExit(180000)) { $p.Kill(); throw 'The installer did not finish' }
+          "Installer exit code: $($p.ExitCode)"
+          Get-PnpDevice | Where-Object FriendlyName -Match 'ViGEm|Virtual Gamepad' | Format-Table Status, FriendlyName, InstanceId
+
+      - name: Unit tests
+        working-directory: receiver
+        run: cargo test -p twinstick-receiver
+      - name: Phone to Windows
+        working-directory: receiver
+        run: cargo test -p twinstick-receiver --test windows -- --ignored --nocapture
+
+  installer:
+    if: ${{ !github.event.repository.private }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: receiver
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Build the installer
+        working-directory: receiver/tray
+        run: npx -y @tauri-apps/cli@2 build --bundles nsis
+      - name: Build the pretend phone
+        working-directory: receiver
+        run: cargo build -p twinstick-receiver --example vector
+
+      - name: Install, open and connect
+        shell: pwsh
+        run: |
+          $setup = Get-ChildItem receiver/target/release/bundle/nsis/*.exe | Select-Object -First 1
+          "Installer: $($setup.Name), $([math]::Round($setup.Length / 1MB, 1)) MB"
+          Start-Process $setup.FullName -ArgumentList '/S' -Wait
+          $app = Get-ChildItem "$env:LOCALAPPDATA\Twinstick Receiver" -Filter *.exe | Where-Object Name -NotMatch 'uninstall' | Select-Object -First 1
+          if (-not $app) { throw 'The app was not installed' }
+          "Installed: $($app.FullName)"
+          Start-Process $app.FullName
+          Start-Sleep 12
+          $running = Get-Process | Where-Object Path -EQ $app.FullName
+          if (-not $running) { throw 'The app closed by itself' }
+          "Window: '$($running.MainWindowTitle)', responding: $($running.Responding)"
+
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $r = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $r.Width, $r.Height
+          [System.Drawing.Graphics]::FromImage($bmp).CopyFromScreen($r.Location, [System.Drawing.Point]::Empty, $r.Size)
+          $bmp.Save("$env:RUNNER_TEMP\screen.png")
+
+          # A code made on this throwaway machine; masked anyway.
+          $cfg = Get-Content "$env:APPDATA\Twinstick\receiver.json" | ConvertFrom-Json
+          "::add-mask::$($cfg.code)"
+          $reply = & receiver/target/debug/examples/vector.exe send "127.0.0.1:$($cfg.port)" $cfg.code
+          $reply
+          # 6 = keyboard and mouse; the gamepad needs ViGEmBus, which this machine does not have.
+          if ("$reply" -notmatch 'WELCOME caps=6 ') { throw 'The app did not answer as expected' }
+
+          $running | Stop-Process -Force
+          Start-Sleep 2
+          Start-Process "$env:LOCALAPPDATA\Twinstick Receiver\uninstall.exe" -ArgumentList '/S' -Wait
+          Start-Sleep 5
+          if (Test-Path $app.FullName) { throw 'Uninstall left the app behind' }
+          'Uninstalled cleanly'
+
+      - name: Screenshot
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-screen
+          path: ${{ runner.temp }}/screen.png
+          if-no-files-found: ignore
+          retention-days: 7
