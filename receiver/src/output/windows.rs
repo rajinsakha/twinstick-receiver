@@ -4,7 +4,7 @@
 
 use std::mem::size_of;
 
-use vigem_client::{Client, TargetId, XButtons, XGamepad, Xbox360Wired};
+use vigem_client::{Client, Error, TargetId, XButtons, XGamepad, Xbox360Wired};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::*;
 
 use super::Output;
@@ -39,17 +39,26 @@ fn mouse(dx: i32, dy: i32, data: i32, flags: u32) -> INPUT {
     }
 }
 
+fn plug_in() -> Result<Xbox360Wired<Client>, Error> {
+    let mut t = Xbox360Wired::new(Client::connect()?, TargetId::XBOX360_WIRED);
+    t.plugin()?;
+    t.wait_ready()?;
+    Ok(t)
+}
+
 impl Win {
     pub fn new() -> Self {
-        let pad = Client::connect().ok().and_then(|c| {
-            let mut t = Xbox360Wired::new(c, TargetId::XBOX360_WIRED);
-            t.plugin().ok()?;
-            t.wait_ready().ok()?;
-            Some(t)
-        });
-        if pad.is_none() {
-            eprintln!("ViGEmBus not found: gamepad mode is off. Install ViGEmBus for a virtual Xbox controller.");
-        }
+        let pad = match plug_in() {
+            Ok(t) => Some(t),
+            Err(Error::BusNotFound) => {
+                eprintln!("ViGEmBus not found: gamepad mode is off. Install ViGEmBus for a virtual Xbox controller.");
+                None
+            }
+            Err(e) => {
+                eprintln!("ViGEmBus is installed but the virtual controller did not start ({e:?}): gamepad mode is off.");
+                None
+            }
+        };
         Self { pad, held: Vec::new(), buttons: 0, media: 0 }
     }
 

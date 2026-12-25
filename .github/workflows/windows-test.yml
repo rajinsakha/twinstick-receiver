@@ -17,7 +17,11 @@ permissions:
 jobs:
   input:
     if: ${{ !github.event.repository.private }}
-    runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, windows-2022, windows-11-arm]
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
@@ -45,6 +49,15 @@ jobs:
       - name: Phone to Windows
         working-directory: receiver
         run: cargo test -p twinstick-receiver --test windows -- --ignored --nocapture
+
+      - name: Driver details
+        if: failure()
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_OperatingSystem).Caption
+          Get-PnpDevice | Where-Object { $_.InstanceId -match 'VID_045E|ROOT\\SYSTEM' } | Format-Table Status, Problem, FriendlyName, InstanceId -AutoSize | Out-String -Width 200
+          Get-ChildItem C:\Windows\INF\xusb*.inf, C:\Windows\System32\drivers\xusb*.sys, C:\Windows\System32\drivers\ViGEm*.sys -ErrorAction SilentlyContinue | Select-Object FullName
+          Select-String -Path C:\Windows\INF\setupapi.dev.log -Pattern 'VID_045E|xusb|ViGEm|!!!' | Select-Object -Last 40 -ExpandProperty Line
 
   installer:
     if: ${{ !github.event.repository.private }}
